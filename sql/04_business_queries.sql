@@ -86,9 +86,9 @@ ORDER BY
 
 -- ----------------------------------------------------------------------------
 -- Запит 3: Активність та приблизна виручка корпоративних клієнтів
---Бізнес-питання: Які компанії-клієнти зробили найбільше закінчених/активних замовлень
---('closed' та 'active'), скільки позицій обладнання орендували, яку сумарну виручку
---згенерували та коли робили останнє замовлення?
+-- Бізнес-питання: Які компанії-клієнти зробили найбільше закінчених/активних замовлень
+-- ('closed' та 'active'), скільки позицій обладнання орендували, яку сумарну виручку
+-- згенерували та коли робили останнє замовлення?
 -- ----------------------------------------------------------------------------
 SELECT
 	c.id AS customer_id,
@@ -117,3 +117,39 @@ GROUP BY
 ORDER BY
 	total_rental_revenue DESC,
 	completed_or_active_reservations DESC;
+
+-- ----------------------------------------------------------------------------
+-- Запит 4: Стан обладнання по категоріях
+-- Бізнес-питання: Скільки всього фізичних одиниць техніки (equipment_assets)
+-- налічується в кожній категорії та скільки з них зараз доступні для видачі,
+-- скільки зараз орендовані, пошкоджені або на обслуговуванні?
+
+-- Перевірка: для початку я виконала перевірку, щоб переглянути, які є статуси
+
+--SELECT
+--	status,
+--	COUNT(*) AS assets_count
+--FROM equipment_assets
+--GROUP BY
+--	status
+--ORDER BY
+--	assets_count DESC;
+-- ----------------------------------------------------------------------------
+SELECT
+	c.id AS category_id,
+	c.name AS category_name,
+	COUNT(ea.id) AS total_assets,
+	SUM(CASE WHEN ea.status = 'available' THEN 1 ELSE 0 END) AS available_assets,
+	SUM(CASE WHEN ea.status = 'rented' THEN 1 ELSE 0 END) AS rented_assets,
+	SUM(CASE WHEN ea.status = 'damaged' THEN 1 ELSE 0 END) AS damaged_assets,
+	SUM(CASE WHEN ea.status = 'maintenance' THEN 1 ELSE 0 END) AS maintenance_assets
+FROM categories AS c
+LEFT JOIN equipment_models AS em
+	ON em.category_id = c.id
+LEFT JOIN equipment_assets AS ea
+	ON ea.model_id = em.id
+GROUP BY
+	c.id,
+	c.name
+ORDER BY
+	total_assets DESC;
