@@ -34,3 +34,53 @@ ORDER BY
 	total_item_lines DESC,
 	e.brand,
 	e.model_name;
+
+-- ----------------------------------------------------------------------------
+-- Запит 2: Прострочені активні позиції оренди та хто їх орендує
+-- Бізнес-питання: Які активні позиції обладнання зараз перебувають в оренді з
+-- простроченим плановим часом повернення (end_at < NOW()), інформація про клієнтів
+-- (хто їх орендував, контактна інформація) і на скільки годин уже затримано повернення?
+
+-- Перевірка: Перед цим я зробила перевірку розподілу статусів. Завдяки цьому я переконалась,
+-- що актуальний стан оренди відображають одночасно r.status = 'active' та ri.item_status = 'active',
+-- і саме в цій групі треба шукати позиції з ri.end_at < NOW() та клієнтів, які не повернули товар
+
+--SELECT
+--	r.status AS reservation_status,
+--	ri.item_status,
+--	COUNT(*) AS items_count,
+--	COUNT(*) FILTER (WHERE ri.end_at < NOW()) AS past_end_at_count
+--FROM reservation_items AS ri
+--JOIN reservations AS r
+--	ON ri.reservation_id = r.id
+--GROUP BY
+--	r.status,
+--	ri.item_status
+--ORDER BY
+--	items_count DESC;
+-- ----------------------------------------------------------------------------
+SELECT
+	c.company_name,
+	c.contact_person,
+	c.phone,
+	r.id AS reservation_id,
+	ri.id AS reservation_item_id,
+	e.brand,
+	e.model_name,
+	ri.start_at,
+	ri.end_at,
+	ROUND((EXTRACT(EPOCH FROM (NOW() - ri.end_at)) / 3600.0)::numeric, 1) AS overdue_hours
+FROM reservation_items AS ri
+JOIN reservations AS r
+	ON ri.reservation_id = r.id
+JOIN customers AS c
+	ON r.customer_id = c.id
+JOIN equipment_models AS e
+	ON ri.model_id = e.id
+WHERE r.status = 'active'
+	AND ri.item_status = 'active'
+	AND ri.end_at < NOW()
+ORDER BY
+	overdue_hours DESC,
+	ri.end_at;
+
