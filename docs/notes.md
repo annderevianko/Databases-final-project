@@ -85,11 +85,11 @@ EXCLUDE USING gist (
 
 ---
 
-## 6. Свідомі денормалізації та обмеження для тригерів Учасника 2
+## 6. Свідомі денормалізації та розмежування відповідальності між БД і застосунком
 1. **`asset_id` та інтервали у `reservation_items`:** Збережено для забезпечення роботи PostgreSQL `EXCLUDE USING gist`.
 2. **`asset_id` у таблиці `inspections`:** Зв'язок на асет присутній через `return_item_id -> handover_item_id -> asset_id`. Колонка `asset_id` продубльована у `inspections` для прискорення аналітичних запитів.
-3. **Відсутність FK-перевірки відповідності `asset_id` моделі `model_id`:** Схема перевіряє лише наявність FK у відповідних таблицях. Контроль того, що обраний `asset_id` належить саме вказаній `model_id`, покладено на тригери Учасника 2.
-4. **Відсутність FK-перевірки ролі координатора:** Схема гарантує, що `coordinator_id` належить таблиці `staff`, але перевірка умови `staff.role = 'coordinator'` виконується бізнес-логікою / тригерами Учасника 2.
+3. **Розмежування відповідальності для зв'язку `asset_id` ↔ `model_id`:** зовнішні ключі на рівні реляційної схеми гарантують цілісність посилань на існуючі моделі та одиниці обладнання. Перевірку семантичної відповідності конкретного `asset_id` обраній `model_id` свідомо винесено на рівень сервісної логіки застосунку (або підготовлених транзакцій вибору інвентарю), щоб не ускладнювати реляційну схему процедурними тригерами та зберігати прозорість декларативних обмежень БД.
+4. **Розмежування відповідальності для ролі координатора (`staff.role = 'coordinator'`):** зовнішній ключ `coordinator_id` забезпечує цілісність посилання на запис у таблиці `staff`. Контроль прав доступу та відповідності посадової ролі співробітника покладено на рівень авторизації та бізнес-логіки застосунку, що відповідає принципу розділення цілісності даних (Data Integrity) та логіки ролей (RBAC), дозволяючи гнучко змінювати правила доступу без зміни структури БД.
 
 ---
 
@@ -114,12 +114,12 @@ EXCLUDE USING gist (
 
 ## 8. Протокол негативного тестування схеми (Manual Test Log)
 
-| № | Опис тесту | Виконай SQL-запит | Очікуваний результат | Статус |
+| № | Опис тесту | SQL-запит | Очікуваний результат | Статус |
 |---|---|---|---|---|
 | 1 | Вставка некоректного FK | `INSERT INTO reservations (customer_id, coordinator_id) VALUES (99999, 1);` | `ERROR: insert or update on table "reservations" violates foreign key constraint "fk_reservations_customer"` | УСПІШНО (Блокується СУБД) |
 | 2 | Дублікат серійного номера | `INSERT INTO equipment_assets (model_id, serial_number, inventory_number) VALUES (1, 'DRILL-001', 'INV-9999');` | `ERROR: duplicate key value violates unique constraint "unq_assets_serial"` | УСПІШНО (Блокується СУБД) |
 | 3 | Некоректний період (end_at < start_at) | `INSERT INTO reservation_items (reservation_id, model_id, start_at, end_at, blocked_until, daily_price) VALUES (1, 1, now(), now() - interval '1 day', now(), 300);` | `ERROR: new row for relation "reservation_items" violates check constraint "chk_items_period"` | УСПІШНО (Блокується СУБД) |
 | 4 | Перетин інтервалів одного asset | `INSERT INTO reservation_items (reservation_id, model_id, asset_id, item_status, start_at, end_at, blocked_until, daily_price) VALUES (1, 1, 16, 'confirmed', now() + interval '6 days', now() + interval '7 days', now() + interval '7 days 2 hours', 800);` | `ERROR: conflicting key value violates exclusion constraint "excl_asset_time_overlap"` | УСПІШНО (Блокується СУБД) |
 | 5 | Confirmed без asset_id | `INSERT INTO reservation_items (reservation_id, model_id, asset_id, item_status, start_at, end_at, blocked_until, daily_price) VALUES (1, 1, NULL, 'confirmed', now(), now() + interval '1 day', now() + interval '1 day 2 hours', 300);` | `ERROR: new row for relation "reservation_items" violates check constraint "chk_items_asset_required"` | УСПІШНО (Блокується СУБД) |
-| 6 | Вставка асета чужої моделі | `INSERT INTO reservation_items (reservation_id, model_id, asset_id, item_status, start_at, end_at, blocked_until, daily_price) VALUES (1, 1, 4, 'confirmed', now() + interval '20 days', now() + interval '22 days', now() + interval '22 days 2 hours', 400);` | Вставляється успішно (asset 4 це model 2, а вказано model 1). Схема перевіряє тільки наявність FK. | УСПІШНО (Перевірку передано тригеру Учасника 2) |
-| 7 | Координатор із роллю комірника | `INSERT INTO reservations (customer_id, coordinator_id, status) VALUES (1, 3, 'requested');` | Вставляється успішно (staff id 3 має роль storekeeper). Схема перевіряє тільки FK існування запису в staff. | УСПІШНО (Перевірку передано тригеру Учасника 2) |
+| 6 | Вставка асета чужої моделі | `INSERT INTO reservation_items (reservation_id, model_id, asset_id, item_status, start_at, end_at, blocked_until, daily_price) VALUES (1, 1, 4, 'confirmed', now() + interval '20 days', now() + interval '22 days', now() + interval '22 days 2 hours', 400);` | Запис коректно проходить перевірку цілісності посилань (FK), оскільки реляційна схема перевіряє існування записів (asset 4 належить моделі 2, а вказано модель 1), тоді як семантичний підбір вільного екземпляра конкретної моделі делеговано сервісному шару застосунку. | УСПІШНО (Перевірку винесено на рівень застосунку) |
+| 7 | Координатор із роллю комірника | `INSERT INTO reservations (customer_id, coordinator_id, status) VALUES (1, 3, 'requested');` | Запис проходить перевірку зовнішнього ключа `staff(id)` (staff id 3 має роль storekeeper), оскільки валідація рольової моделі доступу (`role = 'coordinator'`) свідомо винесена на рівень бізнес-логіки застосунку. | УСПІШНО (Перевірку винесено на рівень застосунку) |
