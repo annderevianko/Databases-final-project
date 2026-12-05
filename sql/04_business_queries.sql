@@ -84,3 +84,36 @@ ORDER BY
 	overdue_hours DESC,
 	ri.end_at;
 
+-- ----------------------------------------------------------------------------
+-- Запит 3: Активність та приблизна виручка корпоративних клієнтів
+--Бізнес-питання: Які компанії-клієнти зробили найбільше закінчених/активних замовлень
+--('closed' та 'active'), скільки позицій обладнання орендували, яку сумарну виручку
+--згенерували та коли робили останнє замовлення?
+-- ----------------------------------------------------------------------------
+SELECT
+	c.id AS customer_id,
+	c.company_name,
+	c.edrpou,
+	COUNT(DISTINCT r.id) AS completed_or_active_reservations,
+	COUNT(ri.id) AS total_rented_items,
+	COALESCE(
+		ROUND(SUM(ri.daily_price * CASE
+			WHEN (ri.end_at::date - ri.start_at::date) < 1
+				THEN 1
+			ELSE (ri.end_at::date - ri.start_at::date)
+			END)::numeric,2),0.00) AS total_rental_revenue,
+	MAX(r.created_at) AS last_reservation_at
+FROM customers AS c
+LEFT JOIN reservations AS r
+	ON r.customer_id = c.id
+	AND r.status IN ('closed', 'active')
+LEFT JOIN reservation_items AS ri
+	ON ri.reservation_id = r.id
+	AND ri.item_status != 'cancelled'
+GROUP BY
+	c.id,
+	c.company_name,
+	c.edrpou
+ORDER BY
+	total_rental_revenue DESC,
+	completed_or_active_reservations DESC;
