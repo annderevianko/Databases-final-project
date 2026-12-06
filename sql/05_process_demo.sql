@@ -283,7 +283,8 @@ SET asset_id = (
           SELECT 1 FROM reservation_items o
           WHERE o.asset_id = a.id
             AND o.item_status IN ('confirmed', 'active')
-            AND tstzrange(o.start_at, o.blocked_until) && tstzrange(ri.start_at, ri.blocked_until)
+            AND o.start_at < ri.blocked_until
+            AND ri.start_at < o.blocked_until
       )
     ORDER BY a.id DESC
     LIMIT 1
