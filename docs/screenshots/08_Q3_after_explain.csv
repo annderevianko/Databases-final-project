@@ -1,0 +1,8 @@
+"QUERY PLAN"
+"Limit  (cost=0.29..18.67 rows=20 width=31) (actual time=0.048..0.074 rows=20 loops=1)"
+"  Buffers: shared hit=21"
+"  ->  Index Scan using idx_reservations_customer_date on reservations  (cost=0.29..789.67 rows=859 width=31) (actual time=0.047..0.071 rows=20 loops=1)"
+"        Index Cond: (customer_id = 5)"
+"        Buffers: shared hit=21"
+"Planning Time: 0.137 ms"
+"Execution Time: 0.120 ms"
